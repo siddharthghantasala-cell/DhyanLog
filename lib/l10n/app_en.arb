@@ -53,6 +53,10 @@
   },
   "homeStartAttendance": "Start Attendance",
   "homeGiveAttendance": "Give Attendance",
+  "homeJoinInstead": "Join a meditation",
+  "@homeJoinInstead": {
+    "description": "Preceptor-only shortcut: attend somebody else's session as an ordinary abhyasi instead of leading one."
+  },
   "homeLocationLabel": "Your location",
   "homeLocationGps": "My current location (GPS)",
 

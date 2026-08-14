@@ -334,6 +334,12 @@ abstract class AppLocalizations {
   /// **'Give Attendance'**
   String get homeGiveAttendance;
 
+  /// Preceptor-only shortcut: attend somebody else's session as an ordinary abhyasi instead of leading one.
+  ///
+  /// In en, this message translates to:
+  /// **'Join a meditation'**
+  String get homeJoinInstead;
+
   /// No description provided for @homeLocationLabel.
   ///
   /// In en, this message translates to:

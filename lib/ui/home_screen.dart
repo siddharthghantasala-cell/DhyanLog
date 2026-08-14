@@ -22,8 +22,16 @@ String roleLabel(AppLocalizations l10n, ParticipantRole role) {
   };
 }
 
+/// Where an action reports from: a picked center, or the device's GPS fix.
+typedef _ActionLocation = ({
+  String? centerId,
+  double latitude,
+  double longitude,
+});
+
 /// Landing screen after login. One large central action button whose meaning
-/// depends on the participant's role.
+/// depends on the participant's role. A preceptor also gets a small secondary
+/// action to attend somebody else's session as an ordinary abhyasi.
 class HomeScreen extends ConsumerStatefulWidget {
   const HomeScreen({super.key});
 
@@ -42,8 +50,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   /// The coordinates (and optional center tag) to act from. A picked center is
   /// immediate; GPS requests permission and reads a fresh fix, throwing a
   /// LocationException the caller surfaces via showActionError.
-  Future<({String? centerId, double latitude, double longitude})>
-      _resolveLocation() async {
+  Future<_ActionLocation> _resolveLocation() async {
     final center = _center;
     if (center != null) {
       return (
@@ -74,37 +81,52 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         .ignore();
   }
 
-  Future<void> _onPrimaryAction(Participant me) async {
+  /// Resolve where we are, run [action] with it, and surface any failure the
+  /// same way for every action on this screen.
+  Future<void> _withLocation(
+    Future<void> Function(_ActionLocation location) action,
+  ) async {
     if (_busy) return;
     setState(() => _busy = true);
     try {
-      final location = await _resolveLocation();
-      if (me.role.canLead) {
-        final service = ref.read(attendanceServiceProvider);
-        final session = await service.startSession(
-          preceptorId: me.heartfulnessId,
-          centerId: location.centerId,
-          latitude: location.latitude,
-          longitude: location.longitude,
-        );
-        if (!mounted) return;
-        Navigator.of(context).push(MaterialPageRoute(
-          builder: (_) => PreceptorSessionScreen(sessionId: session.id),
-        ));
-      } else {
-        if (!mounted) return;
-        Navigator.of(context).push(MaterialPageRoute(
-          builder: (_) => AbhyasiAttendScreen(
-            latitude: location.latitude,
-            longitude: location.longitude,
-          ),
-        ));
-      }
+      await action(await _resolveLocation());
     } catch (e) {
       if (mounted) showActionError(ref, context, e);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
+  }
+
+  Future<void> _onPrimaryAction(Participant me) {
+    return _withLocation((location) async {
+      if (!me.role.canLead) return _openAttend(location);
+      final session = await ref.read(attendanceServiceProvider).startSession(
+            preceptorId: me.heartfulnessId,
+            centerId: location.centerId,
+            latitude: location.latitude,
+            longitude: location.longitude,
+          );
+      if (!mounted) return;
+      Navigator.of(context).push(MaterialPageRoute<void>(
+        builder: (_) => PreceptorSessionScreen(sessionId: session.id),
+      ));
+    });
+  }
+
+  /// A preceptor attending as an ordinary abhyasi: they check into somebody
+  /// else's session instead of leading one. Identity comes from the verified
+  /// token server-side, so this is exactly the abhyasi flow — no extra backend
+  /// path, and the preceptor is counted like any other attendee.
+  Future<void> _onJoinInstead() => _withLocation(_openAttend);
+
+  Future<void> _openAttend(_ActionLocation location) async {
+    if (!mounted) return;
+    Navigator.of(context).push(MaterialPageRoute<void>(
+      builder: (_) => AbhyasiAttendScreen(
+        latitude: location.latitude,
+        longitude: location.longitude,
+      ),
+    ));
   }
 
   /// Confirm, then permanently delete the app login. Org-owned membership and
@@ -235,6 +257,16 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
           ),
         ),
       ),
+      // A preceptor is an abhyasi too: this is the way into somebody else's
+      // satsang, without starting a session of their own. Kept small and to the
+      // side so leading stays the primary action.
+      floatingActionButton: isLeader
+          ? FloatingActionButton.extended(
+              onPressed: _busy ? null : _onJoinInstead,
+              icon: const Icon(Icons.self_improvement),
+              label: Text(l10n.homeJoinInstead),
+            )
+          : null,
     );
   }
 }

@@ -44,6 +44,32 @@ void main() {
     expect(find.text('Abhyasi'), findsOneWidget);
   });
 
+  testWidgets('a preceptor can also join a session as an abhyasi',
+      (tester) async {
+    await tester.pumpWidget(_app(SignInMode.id));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(find.byType(TextField), 'HFN-PREC-001');
+    await tester.tap(find.text('Sign in'));
+    await tester.pumpAndSettle();
+
+    // Leading stays the primary action; joining is the secondary one.
+    expect(find.text('Start Attendance'), findsOneWidget);
+    expect(find.text('Join a meditation'), findsOneWidget);
+  });
+
+  testWidgets('an abhyasi gets no join-instead shortcut', (tester) async {
+    await tester.pumpWidget(_app(SignInMode.id));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(find.byType(TextField), 'HFN-ABHY-001');
+    await tester.tap(find.text('Sign in'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Give Attendance'), findsOneWidget);
+    expect(find.text('Join a meditation'), findsNothing);
+  });
+
   testWidgets('a build with no sign-in key says so instead of showing a login',
       (tester) async {
     await tester.pumpWidget(

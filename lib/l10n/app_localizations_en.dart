@@ -145,6 +145,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get homeGiveAttendance => 'Give Attendance';
 
   @override
+  String get homeJoinInstead => 'Join a meditation';
+
+  @override
   String get homeLocationLabel => 'Your location';
 
   @override
