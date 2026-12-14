@@ -8,9 +8,15 @@ import {
   type SessionType,
 } from "./buffer.ts";
 import { getCenter } from "./centers.ts";
-import { deleteCheckpoint, readCheckpoint } from "./checkpoint.ts";
+import {
+  deleteCheckpoint,
+  readCheckpoint,
+  readCheckpointSummary,
+  writeCheckpoint,
+} from "./checkpoint.ts";
 import { json } from "./cors.ts";
 import { db } from "./db.ts";
+import { insertFinalizedSession } from "./flush.ts";
 import {
   cleanString,
   optionalString,
@@ -143,6 +149,20 @@ export async function startSession(
     matchRadiusMeters: radius,
   };
   await buffer.createSession(meta);
+  // Seed the Postgres backup right away so the session is recoverable (and on
+  // the backup sweep's list) from its first second. Best-effort: a failed
+  // backup write must not stop a session from starting.
+  const backupErr = await writeCheckpoint(db(), meta, []);
+  if (backupErr) {
+    console.error(
+      JSON.stringify({
+        level: "error",
+        msg: "checkpoint_write_failed",
+        session_id: meta.id,
+        error: backupErr,
+      }),
+    );
+  }
   await audit(member, "session_start", meta.id, { type, radius });
   return json(sessionDto(meta, 0));
 }
@@ -196,8 +216,8 @@ async function joinAndRespond(
 }
 
 /// The single flush: finalize, write ONE Postgres row, evict from the buffer.
-/// Recovers from the durability checkpoint if the buffer lost the session, so a
-/// mid-meditation Redis eviction can't strand an in-flight attendee set.
+/// Recovers from the Postgres backup if the buffer lost the session (and the
+/// backup sweep hasn't restored it yet), so a Redis loss can't strand it.
 export async function meditationStop(
   buffer: Buffer,
   body: any,
@@ -229,25 +249,13 @@ export async function meditationStop(
     meditationEndAt: new Date().toISOString(),
   };
 
-  const { error } = await db().from("meditation_sessions").insert({
-    id: finalized.id,
-    preceptor_id: finalized.preceptorId,
-    center_id: finalized.centerId,
-    latitude: finalized.latitude,
-    longitude: finalized.longitude,
-    start_attendance_at: finalized.startAttendanceAt,
-    meditation_start_at: finalized.meditationStartAt,
-    meditation_end_at: finalized.meditationEndAt,
-    status: finalized.status,
-    attendee_ids: attendees,
-    attendee_count: attendees.length,
-    short_code: finalized.shortCode,
-    type: finalized.type ?? null,
-    match_radius_meters: finalized.matchRadiusMeters ?? null,
-  });
-  if (error) return json({ error: error.message }, 500);
+  const error = await insertFinalizedSession(db(), finalized, attendees);
+  if (error) return json({ error }, 500);
 
-  if (fromBuffer) await buffer.evict(finalized);
+  // Evict even on the recovered path: the backup sweep may have restored the
+  // session into Redis meanwhile, and it must not linger there accepting
+  // check-ins after its record is written. Deleting absent keys is a no-op.
+  await buffer.evict(finalized);
   await deleteCheckpoint(db(), finalized.id);
   await audit(member, "meditation_stop", finalized.id, {
     attendee_count: attendees.length,
@@ -338,8 +346,14 @@ export async function getSession(buffer: Buffer, body: any): Promise<Response> {
     .eq("id", id)
     .maybeSingle();
   if (error) return json({ error: error.message }, 500);
-  if (!data) return json({ error: "not found" }, 404);
-  return json(data);
+  if (data) return json(data);
+  // Neither live nor finalized: Redis may have lost it, and the backup sweep
+  // restores it within one interval. Until then, serve it from the backup (the
+  // count only — never the id array) so the preceptor keeps the Stop button
+  // and watching members don't see an error.
+  const backup = await readCheckpointSummary(db(), id);
+  if (backup) return json(sessionDto(backup.meta, backup.attendeeCount));
+  return json({ error: "not found" }, 404);
 }
 
 /// The most attendees a live session lists by name to its preceptor. Above this

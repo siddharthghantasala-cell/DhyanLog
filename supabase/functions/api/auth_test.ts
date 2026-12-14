@@ -6,14 +6,17 @@ import {
   authorize,
   bearerToken,
   canLead,
+  cronAuthorized,
   decodeJwt,
   devAuthHeartfulnessId,
   isAuthenticated,
+  isInternalRoute,
   type JwtClaims,
   type Member,
   placeholderRole,
   requiredAuth,
   resolveOrCreateDevMember,
+  timingSafeEqual,
 } from "./auth.ts";
 
 function makeJwt(payload: Record<string, unknown>): string {
@@ -195,4 +198,38 @@ Deno.test("devAuthHeartfulnessId: needs a matching secret + non-empty id", () =>
   } finally {
     Deno.env.delete("DEV_AUTH_SECRET");
   }
+});
+
+function cronReq(secret?: string): Request {
+  const headers: Record<string, string> = {};
+  if (secret !== undefined) headers["x-cron-secret"] = secret;
+  return new Request("https://x/functions/v1/api/internal/checkpoint", {
+    method: "POST",
+    headers,
+  });
+}
+
+Deno.test("cronAuthorized: closed to everyone when CRON_SECRET is unset", () => {
+  assertEquals(cronAuthorized(cronReq("anything"), undefined), false);
+  assertEquals(cronAuthorized(cronReq(""), ""), false);
+});
+
+Deno.test("cronAuthorized: needs the exact secret", () => {
+  assertEquals(cronAuthorized(cronReq("s3cret"), "s3cret"), true);
+  assertEquals(cronAuthorized(cronReq("s3cre"), "s3cret"), false);
+  assertEquals(cronAuthorized(cronReq("s3cretX"), "s3cret"), false);
+  assertEquals(cronAuthorized(cronReq(), "s3cret"), false);
+});
+
+Deno.test("timingSafeEqual compares whole strings", () => {
+  assertEquals(timingSafeEqual("abc", "abc"), true);
+  assertEquals(timingSafeEqual("abc", "abd"), false);
+  assertEquals(timingSafeEqual("abc", "ab"), false);
+  assertEquals(timingSafeEqual("", ""), true);
+});
+
+Deno.test("only internal/ routes skip member auth", () => {
+  assertEquals(isInternalRoute("internal/checkpoint"), true);
+  assertEquals(isInternalRoute("sessions/get"), false);
+  assertEquals(isInternalRoute("attend"), false);
 });

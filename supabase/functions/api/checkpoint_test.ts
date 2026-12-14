@@ -54,7 +54,11 @@ Deno.test("meta -> row -> meta preserves the session type and radius", () => {
 
 Deno.test("rowToMeta defaults type/radius for a legacy checkpoint", () => {
   // A checkpoint written before these columns existed comes back with nulls.
-  const legacy = { ...metaToRow(base, ["A"]), type: null, match_radius_meters: null };
+  const legacy = {
+    ...metaToRow(base, ["A"]),
+    type: null,
+    match_radius_meters: null,
+  };
   const meta = rowToMeta(legacy);
   assertEquals(meta.type, "regular");
   assertEquals(meta.matchRadiusMeters, 30);

@@ -195,3 +195,35 @@ export function devAuthHeartfulnessId(req: Request): string | null {
   const hid = (req.headers.get("x-dev-hid") ?? "").trim();
   return hid.length > 0 ? hid : null;
 }
+
+/// Routes called only by the database's own scheduler (pg_cron), never by the
+/// app. They carry no member identity, so they're authorized separately by
+/// `cronAuthorized`, before any member lookup.
+export function isInternalRoute(route: string): boolean {
+  return route.startsWith("internal/");
+}
+
+/// Constant-time string equality, so response timing can't be used to guess a
+/// secret one character at a time.
+export function timingSafeEqual(a: string, b: string): boolean {
+  const enc = new TextEncoder();
+  const x = enc.encode(a);
+  const y = enc.encode(b);
+  let diff = x.length ^ y.length;
+  for (let i = 0; i < Math.max(x.length, y.length); i++) {
+    diff |= (x[i] ?? 0) ^ (y[i] ?? 0);
+  }
+  return diff === 0;
+}
+
+/// True only when `CRON_SECRET` is set on the function AND the request's
+/// `x-cron-secret` header matches it. With no secret configured the internal
+/// routes are closed to everyone (the same fail-closed shape as dev auth).
+export function cronAuthorized(
+  req: Request,
+  secret: string | undefined = Deno.env.get("CRON_SECRET"),
+): boolean {
+  if (!secret) return false;
+  const provided = req.headers.get("x-cron-secret");
+  return !!provided && timingSafeEqual(provided, secret);
+}

@@ -4,15 +4,18 @@
 import {
   authorize,
   bearerToken,
+  cronAuthorized,
   decodeJwt,
   devAuthHeartfulnessId,
   isAuthenticated,
+  isInternalRoute,
   type JwtClaims,
   type Member,
   requiredAuth,
   resolveMemberByEmail,
   resolveOrCreateDevMember,
 } from "./auth.ts";
+import { postgresSweepStore, sweepLiveSessions } from "./backup.ts";
 import { Buffer } from "./buffer.ts";
 import { listCenters } from "./centers.ts";
 import { corsHeaders, json, resolveAllowOrigin } from "./cors.ts";
@@ -52,6 +55,46 @@ Deno.serve(async (req) => {
       body = await req.json();
     } catch {
       body = {};
+    }
+  }
+
+  // ---- Scheduler-only routes ----------------------------------------------
+  // Called by pg_cron, not the app: no member identity, gated by CRON_SECRET.
+  if (isInternalRoute(path)) {
+    const done = (resp: Response, error?: string): Response => {
+      logRequest({
+        requestId,
+        route: path,
+        status: resp.status,
+        startedAtMs,
+        error,
+      });
+      return resp;
+    };
+    if (!cronAuthorized(req)) {
+      return done(json({ error: "forbidden" }, 403));
+    }
+    if (path !== "internal/checkpoint") {
+      return done(json({ error: `unknown route: ${path}` }, 404));
+    }
+    try {
+      const summary = await sweepLiveSessions(
+        Buffer.fromEnv(),
+        postgresSweepStore(db()),
+      );
+      if (!summary) {
+        return done(
+          json({ error: "could not list sessions" }, 500),
+          "list_failed",
+        );
+      }
+      console.log(
+        JSON.stringify({ level: "info", msg: "backup_sweep", ...summary }),
+      );
+      return done(json(summary));
+    } catch (e) {
+      const message = (e as Error).message;
+      return done(json({ error: message }, 500), message);
     }
   }
 

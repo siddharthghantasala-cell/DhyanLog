@@ -5,7 +5,7 @@ incomplete so the MVP can be tested quickly. **None of the 🔴 items below may 
 to the public.** This file is the single place that lists them; operational launch
 tasks live in [`docs/launch-checklist.md`](docs/launch-checklist.md).
 
-Last reviewed: 2026-08-05.
+Last reviewed: 2026-12-13.
 
 ---
 
@@ -66,15 +66,17 @@ coordinates + sensibly small radii (crowd-scaled) before real capture. (Awaiting
 
 ## 🟡 Known gaps — accepted for MVP, revisit before scale
 
-### 7. Mid-session Redis loss strands a session (durability)
-The merged single-tap flow (Start → Stop) keeps a session *meditating with attendance
-open* for its whole ~1h life in the hot buffer (Upstash, 3h key TTL) and flushes once
-at stop. There is **no separate freeze step, so `session_checkpoints` is not written**
-on the happy path (schema + `meditation-stop` recovery read are retained). If Redis is
-lost mid-session, that session is lost and members re-attend in a restarted session.
-- **If sessions could outlive the buffer TTL, or losses become unacceptable:** add a
-  periodic checkpoint (cron) that snapshots the growing attendee set. See
-  [`docs/compliance.md`](docs/compliance.md).
+### 7. ✅ Mid-session Redis loss — closed (Dec 2026)
+A live session's check-ins sit in Redis until Stop. A pg_cron job now backs each live
+session up to `session_checkpoints` every 2 minutes (only when its attendee set grew).
+If Redis loses a session, the next run **puts it back** and check-ins continue; Stop
+works throughout (`sessions/get` serves the backup meanwhile). A session nobody stopped
+is **finalized** once it passes the 3h buffer TTL instead of expiring silently.
+- **Residual:** up to ~2 minutes of check-ins can be lost in a Redis failure.
+- **Needs per environment:** `CRON_SECRET` function secret + the `project_url`,
+  `anon_key`, `cron_secret` Vault entries (see
+  `supabase/migrations/20261213000000_schedule_session_backup.sql`). Without them the
+  job runs but is rejected, i.e. no backups.
 
 ### 8. Two preceptors still lack Heartfulness IDs
 Sreehari Naguralu and GL Rao are not in the DB — add once their IDs are provided.
@@ -91,4 +93,4 @@ free-tier limits hold under a mass-event load test (subscription bump, no re-arc
 - [ ] OTP / SSO is the live sign-in path — build with `AUTH_MODE=otp` (#2)
 - [ ] Real Android upload keystore + `release` signing + version bump (#4)
 - [ ] No PII in git; real venue coordinates/radii seeded (#5, #6)
-- [ ] Decide on session durability for scale (#7)
+- [x] Session durability: 2-minute backup + automatic restore (#7) — set `CRON_SECRET` + Vault entries per environment

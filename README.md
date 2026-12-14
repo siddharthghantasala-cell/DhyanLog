@@ -103,10 +103,12 @@ email/phone (only a masked `a***@domain` hint), rate-limited per-ID + per-IP, be
 - `attendance_expanded` — normalized rows for analytics, built **off the hot path** by
   the monthly `expand_attendance()` job.
 - `audit_log` — session lifecycle + account-deletion actions (never per-attendee).
-- `session_checkpoints` — durability table (schema + recovery path retained). Not written
-  in the current merged single-phase flow: with no separate freeze step, the live session
-  sits in the hot buffer (3h TTL) for its whole life and flushes once at stop. Re-enable
-  periodic checkpointing here if sessions could ever outlive the buffer TTL.
+- `session_checkpoints` — the Postgres backup of each live session. Written at Start,
+  then refreshed every 2 minutes by a pg_cron job (`internal/checkpoint` route,
+  `backup.ts`) whenever the attendee set has grown. If Redis loses a session, the next
+  run puts it back from here (at most ~2 minutes of check-ins lost) and check-ins carry
+  on; a session abandoned past the buffer TTL is finalized from it. One row per live
+  session, deleted at the flush — never per-attendee writes.
 
 ## Run it
 

@@ -16,12 +16,15 @@ event · 🟢 nice-to-have / post-launch.
   there is one). Keep dev on the mock or a throwaway project.
 - ☐ 🔴 **`supabase link` + `supabase db push`** each environment. This must run
   **all migrations**, including the two newest:
-  `20260701000000_audit_account_delete.sql` and
-  `20260701000001_session_checkpoints.sql`.
+  `20260701000000_audit_account_delete.sql`,
+  `20260701000001_session_checkpoints.sql` and
+  `20261213000000_schedule_session_backup.sql` (the 2-minute session backup —
+  create its three Vault entries first; see the file header).
 - ☐ 🔴 **Deploy the `api` edge function** to each env (`supabase functions
   deploy api`). CI can do this on merge — see `.github/workflows/deploy-functions.yml`.
 - ☐ 🔴 **Set function secrets** per env: `UPSTASH_REDIS_REST_URL`,
-  `UPSTASH_REDIS_REST_TOKEN`, and `ALLOWED_ORIGINS` (the real web origin(s);
+  `UPSTASH_REDIS_REST_TOKEN`, `CRON_SECRET` (must match the `cron_secret`
+  Vault entry), and `ALLOWED_ORIGINS` (the real web origin(s);
   leaving it unset defaults CORS to `*` — see `cors.ts`).
 - ☐ 🟡 **Provision a prod Upstash Redis** and confirm persistence/eviction
   settings; set memory/eviction alerts (durability — see `docs/compliance.md`).
@@ -64,9 +67,8 @@ event · 🟢 nice-to-have / post-launch.
   (`scripts/load-test/attend.js`). Watch the geo-bucket fan-out and the single
   meditation-stop flush; confirm free-tier limits hold or upgrade the Upstash /
   Supabase plans (subscription change, no re-architecting).
-- ☐ 🟢 Consider a periodic session checkpoint (cron) if a mid-session Redis loss
-  is a concern (the merged flow no longer writes a checkpoint; currently members
-  just re-attend in a restarted session).
+- ☑ Periodic session backup (cron, every 2 min) with automatic restore after a
+  Redis loss — done; confirm `cron.job_run_details` shows successful runs.
 
 ## 6. Legal / compliance / privacy
 

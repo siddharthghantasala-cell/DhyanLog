@@ -23,7 +23,17 @@ class FakeRedis {
   async smembers(k: string) {
     return [...(this.sets.get(k) ?? [])];
   }
+  async scard(k: string) {
+    return this.sets.get(k)?.size ?? 0;
+  }
   async expire() {}
+  async del(k: string) {
+    this.store.delete(k);
+    this.sets.delete(k);
+  }
+  async srem(k: string, m: string) {
+    this.sets.get(k)?.delete(m);
+  }
 }
 
 function meta(overrides: Partial<SessionMeta>): SessionMeta {
@@ -87,4 +97,22 @@ Deno.test("findNearby: a co-located attendee joins even a tight regular", async 
   await buf.createSession(meta({ id: "regular", matchRadiusMeters: 30 }));
   const hits = await buf.findNearby(13.0827, 80.2707); // exact anchor
   assertEquals(hits.map((m) => m.id), ["regular"]);
+});
+
+Deno.test("restoreSession: a lost session is matchable again with its set", async () => {
+  const buf = buffer();
+  const ids = Array.from({ length: 2500 }, (_, i) => `HFN-${i}`); // > 1 chunk
+  await buf.restoreSession(meta({ id: "back" }), ids);
+  assertEquals((await buf.findNearby(13.0827, 80.2707)).map((m) => m.id), [
+    "back",
+  ]);
+  assertEquals(await buf.count("back"), 2500);
+  assertEquals(await buf.resolveCode("AAAA11"), "back");
+});
+
+Deno.test("restoreSession: an empty set still restores the session", async () => {
+  const buf = buffer();
+  await buf.restoreSession(meta({ id: "empty" }), []);
+  assertEquals((await buf.getMeta("empty"))?.id, "empty");
+  assertEquals(await buf.count("empty"), 0);
 });

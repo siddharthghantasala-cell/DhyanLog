@@ -43,16 +43,17 @@ Pre-launch checklist for the official app. Items marked **(needs decision)** or
 The DB write is *not* the bottleneck — a 70k session is still one Postgres row
 (`attendee_ids` array + count). The mass-event risks are:
 
-- **Redis durability — buffer TTL, checkpoint retained but dormant.** The merged
-  flow has a single phase: a session is *meditating with attendance open* for its
-  whole ~1h life in Upstash (3h key TTL) and flushes once at meditation-stop.
-  There is no longer a separate freeze step to snapshot, so `session_checkpoints`
-  is not written on the happy path (the schema + `meditation-stop` recovery read
-  are retained). A Redis loss mid-session therefore strands that session —
-  affected members simply re-give attendance in a restarted session. Review
-  Upstash persistence/eviction settings and set memory/eviction alerts; if
-  sessions could ever outlive the buffer TTL, add a periodic checkpoint (cron)
-  that snapshots the growing attendee set.
+- **Redis durability — 2-minute backup + automatic restore.** A session is
+  *meditating with attendance open* for its whole ~1h life in Upstash (3h key
+  TTL) and flushes once at meditation-stop. A pg_cron job (every 2 min) calls
+  `internal/checkpoint`, which copies each live session's attendee set into
+  `session_checkpoints` when it has grown, restores any session Redis lost (so
+  check-ins continue), and finalizes sessions abandoned past the TTL. Worst case
+  is ~2 minutes of lost check-ins. Cost: an unchanged session costs one SCARD per
+  tick; a changed one, one SMEMBERS + one row upsert (~1 MB at 70k attendees) —
+  never per-attendee writes. Upstash command volume (not Postgres) is the
+  free-tier limit to watch. Still review Upstash persistence/eviction settings
+  and set memory/eviction alerts.
 - **Per-attend response amplification — FIXED.** `attend` used to return the
   entire growing attendee list on every call (SMEMBERS), ~O(n²) at scale. Clients
   now receive only `attendee_count` (Redis SCARD); the full id set is

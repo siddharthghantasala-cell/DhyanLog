@@ -18,6 +18,9 @@ export const MAX_RADIUS_METERS = 5000;
 /// GPS error doesn't stop people in the same room from joining.
 export const DEFAULT_REGULAR_RADIUS_METERS = 30;
 
+/// Ids per SADD when restoring a session from its backup.
+const RESTORE_CHUNK = 1000;
+
 export type SessionType = "satsang" | "regular";
 
 export interface SessionMeta {
@@ -158,6 +161,21 @@ export class Buffer {
       }
     }
     return out;
+  }
+
+  /// Put a session the buffer lost back from its Postgres backup, so check-ins
+  /// keep working. Re-creates the meta/code/geo-cell keys (fresh TTL) and
+  /// re-adds the saved attendee set in chunks, keeping each SADD request small
+  /// even for a mass gathering.
+  async restoreSession(meta: SessionMeta, attendees: string[]): Promise<void> {
+    await this.createSession(meta);
+    for (let i = 0; i < attendees.length; i += RESTORE_CHUNK) {
+      const [first, ...rest] = attendees.slice(i, i + RESTORE_CHUNK);
+      await this.redis.sadd(attKey(meta.id), first, ...rest);
+    }
+    if (attendees.length > 0) {
+      await this.redis.expire(attKey(meta.id), SESSION_TTL_SECONDS);
+    }
   }
 
   /// Evict a finalized session from the buffer (post-flush).
