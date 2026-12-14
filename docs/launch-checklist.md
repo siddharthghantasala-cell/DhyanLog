@@ -10,25 +10,6 @@ event · 🟢 nice-to-have / post-launch.
 
 ---
 
-## ⏭ Next up — finish the session-backup deploy
-
-The 2-minute live-session backup (restores a session if Redis loses it) is built
-and tested on branch **`feature/session-backup`**, but **not deployed or merged**:
-the Supabase access token expired. To finish:
-
-- ☐ Create a new token (supabase.com/dashboard/account/tokens); put it in the
-  gitignored `.env` (`SupaBaseAccessToken=`) and in the GitHub repo secret
-  `SUPABASE_ACCESS_TOKEN` (used by `deploy-functions.yml`).
-- ☐ Generate a cron secret → `supabase secrets set CRON_SECRET=...`, and create
-  the Vault entries `project_url`, `anon_key`, `cron_secret` (see the header of
-  `supabase/migrations/20261213000000_schedule_session_backup.sql` on that branch).
-- ☐ Apply that migration, deploy the `api` function, and run the live test:
-  start a session, check in 2 people, delete its Redis keys, confirm it comes
-  back within 2 minutes and a 3rd person can join, then Stop → one row with 3.
-- ☐ Fast-forward `main` to `feature/session-backup` and push.
-
----
-
 ## 1. Backend deploy & environments
 
 - ☐ 🔴 **Create separate Supabase projects** for `staging` and `prod` (today
